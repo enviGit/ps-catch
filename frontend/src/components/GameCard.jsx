@@ -1,9 +1,10 @@
 import { Heart } from "lucide-react";
-import { parsePrice, calculateDiscount } from "../utils";
+import { parsePrice, calculateDiscount, formatPrice } from "../utils";
 
 export default function GameCard({
   game,
   activeRegion,
+  lowest,
   isLiked,
   onToggleWishlist,
 }) {
@@ -66,6 +67,14 @@ export default function GameCard({
             >
               {priceData?.discount || priceData?.base}
             </span>
+            {lowest && lowest.lowest_price < lowest.price && (
+              <span
+                className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold"
+                title={`Lowest recorded price, ${new Date(lowest.lowest_at).toLocaleDateString()}`}
+              >
+                Lowest {formatPrice(lowest.lowest_price, activeRegion)}
+              </span>
+            )}
           </div>
         </div>
       </div>

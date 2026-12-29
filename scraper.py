@@ -39,6 +39,7 @@ MAX_ATTEMPTS = 4
 MIN_COMPLETENESS = 0.95  # downloaded products vs the total Sony reports
 MIN_DB_RATIO = 0.7  # new catalogue size vs rows already in the database
 BATCH_SIZE = 500
+PRICE_BATCH_SIZE = 2000
 
 
 class ScrapeError(Exception):
@@ -277,12 +278,37 @@ def merge_regions(regions, seen_at):
     return list(games.values())
 
 
+def to_number(text):
+    """Convert a stored price ("$1,299.99", "149,00 zl", "Free") to a string number."""
+    if text in ("Free", "Bezpłatne"):
+        return "0.00"
+    match = re.fullmatch(r"\D*(\d[\d.,\s]*?)[.,](\d{2})\D*", text)
+    if not match:
+        raise ScrapeError(f"unknown price format: {text!r}")
+    return f"{re.sub(r'[^0-9]', '', match[1])}.{match[2]}"
+
+
+def price_rows(games):
+    return [
+        {
+            "game_id": game["game_id"],
+            "region": region,
+            "currency": price["currency"],
+            "base_price": to_number(price["base"]),
+            "price": to_number(price["discount"]),
+        }
+        for game in games
+        for region, price in game["prices"].items()
+    ]
+
+
 # --- Save -------------------------------------------------------------------
 
 
 def save(games, url, key, started_at):
     from supabase import create_client
 
+    prices = price_rows(games)  # before any write, so a bad format changes nothing
     supabase = create_client(url, key)
 
     current = (
@@ -295,6 +321,18 @@ def save(games, url, key, started_at):
         batch = games[start : start + BATCH_SIZE]
         supabase.table("deals").upsert(batch, on_conflict="game_id").execute()
     print(f"Saved {len(games)} games.")
+
+    changes = 0
+    for start in range(0, len(prices), PRICE_BATCH_SIZE):
+        batch = prices[start : start + PRICE_BATCH_SIZE]
+        changes += (
+            supabase.rpc(
+                "save_prices", {"rows": batch, "seen_at": started_at.isoformat()}
+            )
+            .execute()
+            .data
+        )
+    print(f"Saved {len(prices)} prices, {changes} new or changed.")
 
     cutoff = (started_at - timedelta(days=1)).isoformat()
     supabase.rpc("delete_old_deals", {"cutoff": cutoff}).execute()

@@ -13,6 +13,16 @@ export const parsePrice = (priceStr) => {
   return parseFloat(numStr) || 0;
 };
 
+const LOCALES = { US: "en-US", GB: "en-GB", DE: "de-DE", PL: "pl-PL" };
+
+export const formatPrice = (amount, region) =>
+  amount === 0
+    ? "Free"
+    : new Intl.NumberFormat(LOCALES[region], {
+        style: "currency",
+        currency: REGIONS[region].currency,
+      }).format(amount);
+
 export const calculateDiscount = (basePrice, currentPrice) => {
   if (basePrice === 0 || basePrice === currentPrice) return 0;
   return Math.round((1 - currentPrice / basePrice) * 100);

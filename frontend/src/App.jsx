@@ -251,6 +251,29 @@ function App() {
     );
   }, [games, wishlist, activeRegion]);
 
+  // Lowest recorded prices, only for the games on the current page
+  const pageIds = paginatedGames.map((g) => g.game_id).join(",");
+  const [lowestPrices, setLowestPrices] = useState({});
+  useEffect(() => {
+    if (!pageIds) return;
+    let cancelled = false;
+    supabase
+      .from("prices")
+      .select("game_id, price, lowest_price, lowest_at")
+      .eq("region", activeRegion)
+      .in("game_id", pageIds.split(","))
+      .then(({ data }) => {
+        if (!cancelled && data)
+          setLowestPrices({
+            region: activeRegion,
+            byId: Object.fromEntries(data.map((row) => [row.game_id, row])),
+          });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pageIds, activeRegion]);
+
   const changePage = (p) => {
     setCurrentPage(p);
     setPageInput(p.toString());
@@ -588,6 +611,11 @@ function App() {
                     key={game.game_id}
                     game={game}
                     activeRegion={activeRegion}
+                    lowest={
+                      lowestPrices.region === activeRegion
+                        ? lowestPrices.byId[game.game_id]
+                        : undefined
+                    }
                     isLiked={wishlist.has(game.game_id)}
                     onToggleWishlist={toggleWishlist}
                   />
