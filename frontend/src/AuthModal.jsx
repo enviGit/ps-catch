@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Mail, Lock, Loader2, Gamepad2 } from "lucide-react";
 import { isGoogleEnabled, supabase } from "./supabase";
+import { PRIVACY_URL } from "./utils";
 
 const MODES = {
   signIn: { title: "Welcome back", submit: "Sign In" },
@@ -325,6 +326,14 @@ const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => 
               Already have an account? Sign in here
             </button>
           )}
+          <a
+            href={PRIVACY_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs text-slate-500 dark:text-slate-400 underline hover:text-blue-500"
+          >
+            Privacy policy
+          </a>
         </div>
       </div>
     </dialog>

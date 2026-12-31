@@ -23,6 +23,7 @@ import {
   REGIONS,
   ALPHABET,
   PLATFORMS,
+  PRIVACY_URL,
   parsePrice,
   calculateDiscount,
   customSort,
@@ -765,6 +766,12 @@ function App() {
             </>
           )}
         </main>
+
+        <footer className="mt-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          <a href={PRIVACY_URL} className="underline hover:text-blue-500">
+            Privacy policy
+          </a>
+        </footer>
       </div>
 
       {openedGame && (

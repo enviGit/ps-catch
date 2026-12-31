@@ -26,6 +26,8 @@ export const formatPrice = (amount, region) =>
 export const isFreePrice = (price) =>
   price?.base === "Free" || price?.base === "Bezpłatne";
 
+export const PRIVACY_URL = `${import.meta.env.BASE_URL}privacy.html`;
+
 export const PLATFORMS = {
   All: { label: "All platforms", matches: () => true },
   PS5: { label: "PS5", matches: (p) => p.includes("PS5") },
