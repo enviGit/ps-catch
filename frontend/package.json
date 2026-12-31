@@ -6,6 +6,7 @@
   "homepage": "https://envigit.github.io/ps-catch",
   "scripts": {
     "dev": "vite",
+    "catalog": "node --env-file=.env.local scripts/build-catalog.mjs",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",

@@ -56,7 +56,7 @@ const WISHLIST_OWNER = "pscatch_wishlist_owner";
 function App() {
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [user, setUser] = useState(null);
   const [auth, setAuth] = useState(authFromLink);
@@ -131,7 +131,7 @@ function App() {
   }, [activeRegion]);
 
   useEffect(() => {
-    fetchDeals();
+    fetchCatalog();
     if (authLink.has("error_description"))
       window.history.replaceState(null, "", window.location.pathname);
     const {
@@ -216,36 +216,18 @@ function App() {
     if (error) mark(!isAdding); // not saved, so do not pretend it was
   };
 
-  async function fetchDeals() {
+  // The catalog is a file built after every scraper run, see build-catalog.mjs
+  async function fetchCatalog() {
     setLoading(true);
-    const { data, count, error } = await supabase
-      .from("deals")
-      .select("*", { count: "exact" })
-      .order("id")
-      .range(0, 999);
-    if (error) {
-      setLoading(false);
-      return;
+    setLoadFailed(false);
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}catalog.json`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setGames(customSort(await response.json()));
+    } catch {
+      setLoadFailed(true);
     }
-    let acc = [...(data || [])];
-    setGames(customSort([...acc]));
     setLoading(false);
-    if (count > 1000) {
-      setIsSyncing(true);
-      const reqs = [];
-      for (let i = 1000; i < count; i += 1000)
-        reqs.push(
-          supabase
-            .from("deals")
-            .select("*")
-            .order("id")
-            .range(i, i + 999),
-        );
-      const res = await Promise.all(reqs);
-      res.forEach((r) => r.data && acc.push(...r.data));
-      setGames(customSort([...acc]));
-      setIsSyncing(false);
-    }
   }
 
   const searchIndex = useMemo(() => buildSearchIndex(games), [games]);
@@ -680,12 +662,6 @@ function App() {
               </strong>{" "}
               items
             </span>
-            {isSyncing && (
-              <div className="flex items-center gap-2 text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 rounded-full border border-blue-200 dark:border-blue-500/20 backdrop-blur-md shadow-sm">
-                <Loader2 size={14} className="animate-spin" />
-                <span className="text-xs font-bold uppercase">Syncing...</span>
-              </div>
-            )}
           </div>
           {totalPages > 1 && (
             <span>
@@ -702,6 +678,22 @@ function App() {
           {loading ? (
             <div className="flex justify-center items-center h-64">
               <Loader2 className="animate-spin text-blue-500" size={48} />
+            </div>
+          ) : loadFailed ? (
+            <div
+              role="alert"
+              className="text-center py-20 bg-white/40 dark:bg-white/5 rounded-[2rem] border border-dashed border-slate-300 dark:border-white/10 shadow-inner"
+            >
+              <Gamepad2 className="mx-auto mb-4 text-slate-400" size={48} />
+              <h3 className="text-xl font-bold dark:text-white">
+                Could not load the games
+              </h3>
+              <button
+                onClick={fetchCatalog}
+                className="mt-6 px-6 py-3 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-bold"
+              >
+                Try again
+              </button>
             </div>
           ) : paginatedGames.length === 0 ? (
             <div className="text-center py-20 bg-white/40 dark:bg-white/5 rounded-[2rem] border border-dashed border-slate-300 dark:border-white/10 shadow-inner">

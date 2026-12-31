@@ -3,6 +3,10 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: ["main"]
+  # New prices: the site gets a fresh catalog.json after every scraper run.
+  workflow_run:
+    workflows: ["Daily PS Store Deals Scraper"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -10,9 +14,15 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   build_and_deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,6 +38,14 @@ jobs:
         run: |
           cd frontend
           npm install
+
+      - name: Save the game catalog
+        run: |
+          cd frontend
+          node scripts/build-catalog.mjs
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Build
         run: |

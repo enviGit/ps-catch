@@ -17,4 +17,5 @@ PSCatch is a custom-built tool designed to catch the best digital PlayStation ga
 
 * **Backend:** A custom Python scraper that queries public Sony GraphQL APIs and aggregates the data on a schedule.
 * **Database:** Supabase (PostgreSQL) handling the core game catalog, user wishlists, and secure JWT authentication.
+* **Catalog file:** After every scraper run, GitHub Actions saves the catalog as `catalog.json` on GitHub Pages, so a visit does not read it from the database. For local work, run `npm run catalog` in `frontend` first.
 * **Frontend:** A snappy React application built with Vite, styled with Tailwind CSS, and featuring Lucide icons.
