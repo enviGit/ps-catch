@@ -40,18 +40,14 @@ const soldIn = (game) => Object.keys(REGIONS).filter((r) => game.prices?.[r]);
 
 // "Global" means every region tracked here, not every PlayStation Store.
 export const AVAILABILITY = {
-  All: { label: () => "Any availability", matches: () => true },
+  All: { label: "Any availability", matches: () => true },
   Global: {
-    label: () => "Global",
+    label: "Global",
     matches: (game) => soldIn(game).length === Object.keys(REGIONS).length,
   },
   Limited: {
-    label: () => "Some regions",
+    label: "Some regions",
     matches: (game) => soldIn(game).length < Object.keys(REGIONS).length,
-  },
-  Only: {
-    label: (region) => `Only ${region}`,
-    matches: (game) => soldIn(game).length === 1,
   },
 };
 

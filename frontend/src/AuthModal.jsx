@@ -1,167 +1,281 @@
-import React, { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Mail, Lock, Loader2, Gamepad2 } from "lucide-react";
 import { supabase } from "./supabase";
 
-const AuthModal = ({ isOpen, onClose }) => {
-  const [isLogin, setIsLogin] = useState(true);
+const MODES = {
+  signIn: { title: "Welcome back", submit: "Sign In" },
+  signUp: { title: "Create account", submit: "Create Account" },
+  forgot: { title: "Reset password", submit: "Send reset link" },
+  newPassword: { title: "Set a new password", submit: "Save password" },
+};
+
+const MIN_PASSWORD = 8;
+const SITE_URL = window.location.origin + import.meta.env.BASE_URL;
+
+const ERRORS = {
+  email_not_confirmed: "Confirm your email first. The link is in your inbox.",
+  email_address_not_authorized:
+    "We can't send emails to this address yet, so the account can't be activated.",
+  over_email_send_rate_limit:
+    "Too many emails were sent. Try again in about an hour.",
+};
+
+const inputClass =
+  "w-full bg-black/5 dark:bg-black/40 border border-transparent focus:border-blue-500 rounded-2xl py-3.5 pl-12 pr-4 text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-colors";
+const labelClass =
+  "block text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-widest px-1";
+const linkClass =
+  "text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors";
+
+const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => {
+  const dialogRef = useRef(null);
+  const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(initialError);
   const [message, setMessage] = useState(null);
+  const [canResend, setCanResend] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) {
-      setError(null);
-      setMessage(null);
-      setEmail("");
-      setPassword("");
-    }
-  }, [isOpen]);
+    dialogRef.current.showModal();
+  }, []);
 
-  if (!isOpen) return null;
+  const switchMode = (next) => {
+    setMode(next);
+    setPassword("");
+    setError(null);
+    setMessage(null);
+    setCanResend(false);
+  };
 
-  const handleAuth = async (e) => {
-    e.preventDefault();
+  // Each action returns the message to show, or closes the window
+  const actions = {
+    signIn: async () => {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) throw error;
+      onClose();
+    },
+    signUp: async () => {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: SITE_URL },
+      });
+      if (error) throw error;
+      // Supabase reports success for a taken address, but without identities
+      if (data.user?.identities?.length === 0)
+        throw new Error(
+          "This email already has an account. Sign in or reset your password.",
+        );
+      setCanResend(true);
+      return "Check your email for the link that activates your account.";
+    },
+    forgot: async () => {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: SITE_URL,
+      });
+      if (error) throw error;
+      return "If this email has an account, a reset link is on its way.";
+    },
+    newPassword: async () => {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      onClose();
+    },
+    resend: async () => {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: SITE_URL },
+      });
+      if (error) throw error;
+      return "We sent the link again.";
+    },
+  };
+
+  const run = async (action) => {
     setLoading(true);
     setError(null);
     setMessage(null);
-
     try {
-      if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-        onClose();
-      } else {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: window.location.origin,
-          },
-        });
-        if (error) throw error;
-        setMessage(
-          "Success! Check your email for the confirmation link to activate your account.",
-        );
-      }
+      setMessage((await actions[action]()) ?? null);
     } catch (err) {
-      setError(err.message);
+      if (err.code === "email_not_confirmed") setCanResend(true);
+      setError(ERRORS[err.code] ?? err.message);
     } finally {
       setLoading(false);
     }
   };
 
+  const isNewPassword = mode === "signUp" || mode === "newPassword";
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-slate-950/40 dark:bg-black/60 backdrop-blur-md transition-opacity"
-        onClick={onClose}
-      />
-
-      <div className="bg-white/90 dark:bg-slate-900/80 border border-black/5 dark:border-white/10 w-full max-w-md rounded-[2.5rem] shadow-2xl relative overflow-hidden backdrop-blur-2xl transition-all duration-500 animate-in fade-in zoom-in duration-300">
-        <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="p-8 relative z-10">
-          <div className="flex justify-between items-center mb-8">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-blue-600 rounded-2xl shadow-lg shadow-blue-600/30 text-white">
-                <Gamepad2 className="w-6 h-6" />
-              </div>
-              <h2 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight">
-                {isLogin ? "Welcome back" : "Create account"}
-              </h2>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="auth-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => e.target === dialogRef.current && onClose()}
+      className="m-auto w-[calc(100vw-2rem)] max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[2.5rem] bg-white dark:bg-slate-900 border border-black/5 dark:border-white/10 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-md"
+    >
+      <div className="p-8">
+        <div className="flex justify-between items-center mb-8">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-blue-600 rounded-2xl shadow-lg shadow-blue-600/30 text-white">
+              <Gamepad2 className="w-6 h-6" />
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-all"
+            <h2
+              id="auth-title"
+              className="text-2xl font-black text-slate-800 dark:text-white tracking-tight"
             >
-              <X className="w-6 h-6" />
-            </button>
+              {MODES[mode].title}
+            </h2>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition-all"
+          >
+            <X className="w-6 h-6" />
+          </button>
+        </div>
 
-          <form onSubmit={handleAuth} className="space-y-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(mode);
+          }}
+          className="space-y-5"
+        >
+          {mode !== "newPassword" && (
             <div>
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-widest px-1">
+              <label htmlFor="auth-email" className={labelClass}>
                 Email Address
               </label>
               <div className="relative group">
                 <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
                 <input
+                  id="auth-email"
                   type="email"
+                  autoComplete="email"
                   required
-                  className="w-full bg-black/5 dark:bg-black/40 border border-transparent focus:border-blue-500 dark:focus:border-blue-500 rounded-2xl py-3.5 pl-12 pr-4 text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-all duration-300"
+                  className={inputClass}
                   placeholder="name@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
             </div>
+          )}
 
+          {mode !== "forgot" && (
             <div>
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-widest px-1">
-                Password
+              <label htmlFor="auth-password" className={labelClass}>
+                {mode === "newPassword" ? "New password" : "Password"}
               </label>
               <div className="relative group">
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
                 <input
+                  id="auth-password"
                   type="password"
+                  autoComplete={
+                    isNewPassword ? "new-password" : "current-password"
+                  }
+                  minLength={isNewPassword ? MIN_PASSWORD : undefined}
                   required
-                  className="w-full bg-black/5 dark:bg-black/40 border border-transparent focus:border-blue-500 dark:focus:border-blue-500 rounded-2xl py-3.5 pl-12 pr-4 text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-all duration-300"
+                  className={inputClass}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-            </div>
-
-            {error && (
-              <div className="text-rose-600 dark:text-rose-400 text-sm bg-rose-50 dark:bg-rose-400/10 p-4 rounded-2xl border border-rose-200 dark:border-rose-400/20 animate-shake">
-                {error}
-              </div>
-            )}
-
-            {message && (
-              <div className="text-emerald-700 dark:text-emerald-400 text-sm bg-emerald-50 dark:bg-emerald-400/10 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-400/20">
-                {message}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white font-black py-4 rounded-2xl shadow-xl shadow-blue-600/20 transition-all duration-300 flex items-center justify-center gap-2 active:scale-[0.98] mt-4"
-            >
-              {loading ? (
-                <Loader2 className="w-6 h-6 animate-spin" />
-              ) : isLogin ? (
-                "Sign In"
-              ) : (
-                "Create Account"
+              {isNewPassword && (
+                <p className="mt-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+                  At least {MIN_PASSWORD} characters.
+                </p>
               )}
-            </button>
-          </form>
+            </div>
+          )}
 
-          <div className="mt-8 text-center">
-            <button
-              onClick={() => {
-                setIsLogin(!isLogin);
-                setError(null);
-                setMessage(null);
-              }}
-              className="text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+          {error && (
+            <div
+              role="alert"
+              className="text-rose-600 dark:text-rose-400 text-sm bg-rose-50 dark:bg-rose-400/10 p-4 rounded-2xl border border-rose-200 dark:border-rose-400/20"
             >
-              {isLogin
-                ? "New to PSCatch? Create an account"
-                : "Already have an account? Sign in here"}
+              {error}
+            </div>
+          )}
+
+          {message && (
+            <div
+              role="status"
+              className="text-emerald-700 dark:text-emerald-400 text-sm bg-emerald-50 dark:bg-emerald-400/10 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-400/20"
+            >
+              {message}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white font-black py-4 rounded-2xl shadow-xl shadow-blue-600/20 transition-all duration-300 flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            {loading ? (
+              <Loader2 className="w-6 h-6 animate-spin" />
+            ) : (
+              MODES[mode].submit
+            )}
+          </button>
+        </form>
+
+        <div className="mt-8 flex flex-col items-center gap-3">
+          {canResend && (
+            <button
+              type="button"
+              disabled={loading || !email}
+              onClick={() => run("resend")}
+              className={linkClass}
+            >
+              Send the confirmation link again
             </button>
-          </div>
+          )}
+          {mode === "signIn" && (
+            <>
+              <button
+                type="button"
+                onClick={() => switchMode("forgot")}
+                className={linkClass}
+              >
+                Forgot your password?
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signUp")}
+                className={linkClass}
+              >
+                New to PSCatch? Create an account
+              </button>
+            </>
+          )}
+          {(mode === "signUp" || mode === "forgot") && (
+            <button
+              type="button"
+              onClick={() => switchMode("signIn")}
+              className={linkClass}
+            >
+              Already have an account? Sign in here
+            </button>
+          )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };
 

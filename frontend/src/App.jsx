@@ -29,10 +29,29 @@ import {
   customSort,
 } from "./utils";
 
+const addToAccount = (userId, gameId) =>
+  supabase
+    .from("wishlists")
+    .upsert(
+      { user_id: userId, game_id: gameId },
+      { onConflict: "user_id,game_id", ignoreDuplicates: true },
+    );
+
 const gameIdFromHash = () => {
   const match = window.location.hash.match(/^#game=(.+)$/);
   return match ? decodeURIComponent(match[1]) : null;
 };
+
+// Links from sign-up and password emails come back with details in the hash
+const emailLink = new URLSearchParams(window.location.hash.slice(1));
+const authFromLink = () => {
+  if (emailLink.has("error_description"))
+    return { mode: "signIn", error: emailLink.get("error_description") };
+  return emailLink.get("type") === "recovery" ? { mode: "newPassword" } : null;
+};
+
+// The account whose wishlist is saved in this browser. Missing for guests.
+const WISHLIST_OWNER = "pscatch_wishlist_owner";
 
 function App() {
   const [games, setGames] = useState([]);
@@ -40,7 +59,8 @@ function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [user, setUser] = useState(null);
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [auth, setAuth] = useState(authFromLink);
+  const userId = user?.id;
 
   const [showWishlistOnly, setShowWishlistOnly] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -113,14 +133,18 @@ function App() {
 
   useEffect(() => {
     fetchDeals();
-    supabase.auth
-      .getSession()
-      .then(({ data: { session } }) => setUser(session?.user ?? null));
+    if (emailLink.has("error_description"))
+      window.history.replaceState(null, "", window.location.pathname);
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) =>
-      setUser(session?.user ?? null),
-    );
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
+      // The next person on this device must not inherit the wishlist
+      if (event === "SIGNED_OUT" && localStorage.getItem(WISHLIST_OWNER)) {
+        localStorage.removeItem(WISHLIST_OWNER);
+        setWishlist(new Set());
+      }
+    });
 
     const handleClickOutside = (e) => {
       if (
@@ -137,51 +161,60 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
-    const fetchUserWishlist = async () => {
+    localStorage.setItem("pscatch_wishlist", JSON.stringify([...wishlist]));
+  }, [wishlist]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const syncWishlist = async () => {
       const { data, error } = await supabase
         .from("wishlists")
         .select("game_id");
-      if (!error && data) {
-        const dbWishlist = new Set(data.map((item) => item.game_id));
-        const localWishlist = JSON.parse(
-          localStorage.getItem("pscatch_wishlist") || "[]",
-        );
-        const mergedWishlist = new Set([...dbWishlist, ...localWishlist]);
-        setWishlist(mergedWishlist);
-        localStorage.setItem(
-          "pscatch_wishlist",
-          JSON.stringify([...mergedWishlist]),
-        );
-        for (const gameId of localWishlist) {
-          if (!dbWishlist.has(gameId)) {
-            await supabase
-              .from("wishlists")
-              .insert({ user_id: user.id, game_id: gameId });
-          }
-        }
-      }
+      if (error || cancelled) return;
+      const saved = data.map((item) => item.game_id);
+      // Games picked before signing in join the account. After that, the
+      // account decides, so games removed on another device stay removed.
+      const picked = localStorage.getItem(WISHLIST_OWNER)
+        ? []
+        : JSON.parse(localStorage.getItem("pscatch_wishlist") || "[]").filter(
+            (gameId) => !saved.includes(gameId),
+          );
+      setWishlist(new Set([...saved, ...picked]));
+      const results = await Promise.all(
+        picked.map((gameId) => addToAccount(userId, gameId)),
+      );
+      // 23503: the game is no longer in the store
+      if (
+        !cancelled &&
+        results.every((r) => !r.error || r.error.code === "23503")
+      )
+        localStorage.setItem(WISHLIST_OWNER, userId);
     };
-    fetchUserWishlist();
-  }, [user]);
+    syncWishlist();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const toggleWishlist = async (gameId) => {
-    const newWish = new Set(wishlist);
-    const isAdding = !newWish.has(gameId);
-    isAdding ? newWish.add(gameId) : newWish.delete(gameId);
-    setWishlist(newWish);
-    localStorage.setItem("pscatch_wishlist", JSON.stringify([...newWish]));
-    if (user) {
-      if (isAdding)
-        await supabase
-          .from("wishlists")
-          .insert({ user_id: user.id, game_id: gameId });
-      else
-        await supabase
+    const isAdding = !wishlist.has(gameId);
+    const mark = (liked) =>
+      setWishlist((current) => {
+        const next = new Set(current);
+        if (liked) next.add(gameId);
+        else next.delete(gameId);
+        return next;
+      });
+    mark(isAdding);
+    if (!userId) return;
+    const { error } = isAdding
+      ? await addToAccount(userId, gameId)
+      : await supabase
           .from("wishlists")
           .delete()
-          .match({ user_id: user.id, game_id: gameId });
-    }
+          .match({ user_id: userId, game_id: gameId });
+    if (error) mark(!isAdding); // not saved, so do not pretend it was
   };
 
   async function fetchDeals() {
@@ -332,7 +365,7 @@ function App() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" }); // other devices stay signed in
   };
 
   const handlePageSubmit = (e) => {
@@ -457,13 +490,15 @@ function App() {
             {user ? (
               <button
                 onClick={handleLogout}
+                aria-label="Sign out"
+                title={`Signed in as ${user.email}. Click to sign out.`}
                 className="p-2.5 text-slate-500 hover:text-rose-500 transition-colors"
               >
                 <LogOut size={20} />
               </button>
             ) : (
               <button
-                onClick={() => setIsAuthOpen(true)}
+                onClick={() => setAuth({ mode: "signIn" })}
                 className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2.5 rounded-full font-bold shadow-lg shadow-blue-500/20 whitespace-nowrap active:scale-95 transition-all"
               >
                 Sign In
@@ -520,7 +555,7 @@ function App() {
           </div>
           <div
             className="flex bg-white/60 dark:bg-white/5 p-1.5 rounded-xl border border-black/5 dark:border-white/10 shadow-sm"
-            title="Global: sold in all four regions tracked here (US, GB, DE, PL)"
+            title="Global: sold in all four regions tracked here (US, GB, DE, PL). Some regions: missing in at least one of them."
           >
             {Object.entries(AVAILABILITY).map(([key, { label }]) => (
               <button
@@ -531,7 +566,7 @@ function App() {
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${availability === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
-                {key === "All" ? "All" : label(activeRegion)}
+                {key === "All" ? "All" : label}
               </button>
             ))}
           </div>
@@ -764,7 +799,13 @@ function App() {
         />
       )}
 
-      <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
+      {auth && (
+        <AuthModal
+          initialMode={auth.mode}
+          initialError={auth.error}
+          onClose={() => setAuth(null)}
+        />
+      )}
     </div>
   );
 }
