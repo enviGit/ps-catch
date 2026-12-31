@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Heart, Loader2, X } from "lucide-react";
 import { supabase } from "../supabase";
 import { fetchWikipediaSummary } from "../wikipedia";
+import PriceChart from "./PriceChart";
 import {
   REGIONS,
   calculateDiscount,
@@ -58,7 +59,7 @@ export default function GameModal({
     load(
       supabase
         .from("prices")
-        .select("region, price, lowest_price, lowest_at")
+        .select("region, price, lowest_price, changed_at")
         .eq("game_id", game.game_id),
       setPrices,
     );
@@ -82,18 +83,14 @@ export default function GameModal({
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         const { days = [], cents = [] } = data?.[0] ?? {};
-        setHistory(
-          days
-            .map((day, i) => ({ day, price: cents[i] / 100 }))
-            .slice(-6)
-            .reverse(),
-        );
+        setHistory(days.map((day, i) => ({ day, price: cents[i] / 100 })));
       });
     return () => controller.abort();
   }, [game.game_id, activeRegion]);
 
   const trailers = details?.trailers ?? [];
   const screenshots = details?.screenshots ?? [];
+  const tracked = prices.find((row) => row.region === activeRegion);
   const youtubeUrl = `https://www.youtube.com/results?${new URLSearchParams({
     search_query: `${game.title.replace(/[™®©]/g, "")} PlayStation trailer`,
   })}`;
@@ -313,21 +310,22 @@ export default function GameModal({
           </ul>
         </section>
 
-        {history.length > 1 && (
+        {(history.length > 1 || tracked) && (
           <section>
             <SectionTitle>
-              Price changes, {REGIONS[activeRegion].label}
+              Price history, {REGIONS[activeRegion].label}
             </SectionTitle>
-            <ul className="text-sm space-y-1.5">
-              {history.map((row) => (
-                <li key={row.day} className="flex justify-between">
-                  <span className="text-slate-500">
-                    {new Date(row.day).toLocaleDateString()}
-                  </span>
-                  <b>{formatPrice(row.price, activeRegion)}</b>
-                </li>
-              ))}
-            </ul>
+            {history.length > 1 ? (
+              <PriceChart changes={history} region={activeRegion} />
+            ) : (
+              <p className="text-sm text-slate-500">
+                No price changes since{" "}
+                {new Date(tracked.changed_at).toLocaleDateString(undefined, {
+                  dateStyle: "medium",
+                })}
+                .
+              </p>
+            )}
           </section>
         )}
       </div>
