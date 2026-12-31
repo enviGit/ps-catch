@@ -22,7 +22,6 @@ import { buildSearchIndex, searchGames } from "./search";
 import {
   REGIONS,
   ALPHABET,
-  AVAILABILITY,
   PLATFORMS,
   parsePrice,
   calculateDiscount,
@@ -87,7 +86,6 @@ function App() {
   const [promoFilter, setPromoFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [letterFilter, setLetterFilter] = useState("All");
-  const [availability, setAvailability] = useState("All");
 
   // The open game lives in the URL, so it can be shared and closed with Back
   const [openGameId, setOpenGameId] = useState(gameIdFromHash);
@@ -260,7 +258,6 @@ function App() {
       if (showWishlistOnly && !wishlist.has(game.game_id)) return false;
       if (searchResults && !searchResults.has(game)) return false;
       if (!PLATFORMS[platform].matches(game.platforms ?? "")) return false;
-      if (!AVAILABILITY[availability].matches(game)) return false;
       if (letterFilter !== "All") {
         const char = game.title
           .replace(/^['"\[\]\s\-]+/, "")
@@ -290,7 +287,6 @@ function App() {
     wishlist,
     searchResults,
     platform,
-    availability,
     letterFilter,
     typeFilter,
     activeRegion,
@@ -548,23 +544,6 @@ function App() {
                   backToFirstPage();
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${platform === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
-              >
-                {key === "All" ? "All" : label}
-              </button>
-            ))}
-          </div>
-          <div
-            className="flex bg-white/60 dark:bg-white/5 p-1.5 rounded-xl border border-black/5 dark:border-white/10 shadow-sm"
-            title="Global: sold in all four regions tracked here (US, GB, DE, PL). Some regions: missing in at least one of them."
-          >
-            {Object.entries(AVAILABILITY).map(([key, { label }]) => (
-              <button
-                key={key}
-                onClick={() => {
-                  setAvailability(key);
-                  backToFirstPage();
-                }}
-                className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${availability === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
                 {key === "All" ? "All" : label}
               </button>

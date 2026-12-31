@@ -4,7 +4,6 @@ import { supabase } from "../supabase";
 import { fetchWikipediaSummary } from "../wikipedia";
 import {
   REGIONS,
-  availabilityLabel,
   calculateDiscount,
   formatPrice,
   isFreePrice,
@@ -141,7 +140,7 @@ export default function GameModal({
               </p>
             )}
             <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-300">
-              {[game.type, game.platforms, availabilityLabel(game)]
+              {[game.type, game.platforms]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
