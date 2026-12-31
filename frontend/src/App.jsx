@@ -41,12 +41,12 @@ const gameIdFromHash = () => {
   return match ? decodeURIComponent(match[1]) : null;
 };
 
-// Links from sign-up and password emails come back with details in the hash
-const emailLink = new URLSearchParams(window.location.hash.slice(1));
+// Google and the links in our emails come back with details in the hash
+const authLink = new URLSearchParams(window.location.hash.slice(1));
 const authFromLink = () => {
-  if (emailLink.has("error_description"))
-    return { mode: "signIn", error: emailLink.get("error_description") };
-  return emailLink.get("type") === "recovery" ? { mode: "newPassword" } : null;
+  if (authLink.has("error_description"))
+    return { mode: "signIn", error: authLink.get("error_description") };
+  return authLink.get("type") === "recovery" ? { mode: "newPassword" } : null;
 };
 
 // The account whose wishlist is saved in this browser. Missing for guests.
@@ -131,7 +131,7 @@ function App() {
 
   useEffect(() => {
     fetchDeals();
-    if (emailLink.has("error_description"))
+    if (authLink.has("error_description"))
       window.history.replaceState(null, "", window.location.pathname);
     const {
       data: { subscription },

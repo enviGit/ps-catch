@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Mail, Lock, Loader2, Gamepad2 } from "lucide-react";
-import { supabase } from "./supabase";
+import { isGoogleEnabled, supabase } from "./supabase";
 
 const MODES = {
   signIn: { title: "Welcome back", submit: "Sign In" },
@@ -20,6 +20,27 @@ const ERRORS = {
     "Too many emails were sent. Try again in about an hour.",
 };
 
+const GoogleLogo = () => (
+  <svg viewBox="0 0 48 48" className="w-5 h-5" aria-hidden="true">
+    <path
+      fill="#EA4335"
+      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+    />
+    <path
+      fill="#4285F4"
+      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+    />
+    <path
+      fill="#34A853"
+      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+    />
+  </svg>
+);
+
 const inputClass =
   "w-full bg-black/5 dark:bg-black/40 border border-transparent focus:border-blue-500 rounded-2xl py-3.5 pl-12 pr-4 text-slate-900 dark:text-white placeholder-slate-400 outline-none transition-colors";
 const labelClass =
@@ -37,8 +58,11 @@ const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => 
   const [message, setMessage] = useState(null);
   const [canResend, setCanResend] = useState(false);
 
+  const [hasGoogle, setHasGoogle] = useState(null); // null until we know
+
   useEffect(() => {
     dialogRef.current.showModal();
+    isGoogleEnabled().then(setHasGoogle);
   }, []);
 
   const switchMode = (next) => {
@@ -58,6 +82,13 @@ const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => 
       });
       if (error) throw error;
       onClose();
+    },
+    google: async () => {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: SITE_URL },
+      });
+      if (error) throw error;
     },
     signUp: async () => {
       const { data, error } = await supabase.auth.signUp({
@@ -146,6 +177,23 @@ const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => 
             <X className="w-6 h-6" />
           </button>
         </div>
+
+        {mode === "signIn" && hasGoogle && (
+          <div className="mb-6">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => run("google")}
+              className="w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl bg-white text-slate-800 font-bold border border-slate-300 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+            >
+              <GoogleLogo />
+              Continue with Google
+            </button>
+            <p className="mt-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+              or sign in with your email
+            </p>
+          </div>
+        )}
 
         <form
           onSubmit={(e) => {
@@ -255,13 +303,17 @@ const AuthModal = ({ initialMode = "signIn", initialError = null, onClose }) => 
               >
                 Forgot your password?
               </button>
-              <button
-                type="button"
-                onClick={() => switchMode("signUp")}
-                className={linkClass}
-              >
-                New to PSCatch? Create an account
-              </button>
+              {/* With Google on, new accounts go through Google: Supabase does
+                  not deliver activation emails without our own mail server */}
+              {hasGoogle === false && (
+                <button
+                  type="button"
+                  onClick={() => switchMode("signUp")}
+                  className={linkClass}
+                >
+                  New to PSCatch? Create an account
+                </button>
+              )}
             </>
           )}
           {(mode === "signUp" || mode === "forgot") && (
