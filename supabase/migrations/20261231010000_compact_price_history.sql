@@ -31,7 +31,8 @@ from (
 group by game_id, region
 having count(distinct cents) > 1;
 
-drop table public.price_history_old;
+-- Not used any more. Kept, without public access, until it is dropped by hand.
+revoke all on public.price_history_old from anon, authenticated;
 
 alter table public.price_history enable row level security;
 create policy "Anyone can view price history"
