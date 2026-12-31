@@ -300,11 +300,13 @@ def merge_regions(regions, seen_at):
                 priced.append((product, item_type, price))
 
         # Exact IDs first, so a name match cannot take their place: products that
-        # own a row, then products already linked to one, then new ones.
+        # own a row, then products already linked to one, then new ones. The ID
+        # comes last: Sony's order changes, and the result must not.
         priced.sort(
             key=lambda entry: (
                 entry[0]["id"] not in games,
                 entry[0]["id"] not in uid_by_product,
+                entry[0]["id"],
             )
         )
         names_in_region = Counter(name_key(product) for product, _, _ in priced)
@@ -318,7 +320,9 @@ def merge_regions(regions, seen_at):
             if uid is None:
                 candidates = uids_by_name.get(key, [])
                 free = [c for c in candidates if country not in games[c]["prices"]]
-                uid = next((c for c in free if hints & hints_by_uid[c]), None)
+                uid = max(free, key=lambda c: len(hints & hints_by_uid[c]), default=None)
+                if uid and not hints & hints_by_uid[uid]:
+                    uid = None
                 if uid is None and len(candidates) == 1 and names_in_region[key] == 1:
                     uid = free[0] if free else None
             elif country in games[uid]["prices"]:
