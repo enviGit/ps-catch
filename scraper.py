@@ -40,6 +40,8 @@ MIN_COMPLETENESS = 0.95  # downloaded products vs the total Sony reports
 MIN_DB_RATIO = 0.7  # new catalogue size vs rows already in the database
 BATCH_SIZE = 500
 PRICE_BATCH_SIZE = 2000
+MAX_TRAILERS = 3
+MAX_SCREENSHOTS = 8
 
 
 class ScrapeError(Exception):
@@ -197,6 +199,18 @@ def cover_url(product):
     )
 
 
+def media_urls(product, media_type, role, limit):
+    urls = [
+        media["url"]
+        for media in product.get("media") or []
+        if media.get("type") == media_type
+        and media.get("role") == role
+        and re.match(r"https://[a-z0-9.]+\.playstation\.(com|net)/", media["url"])
+        and ".mgmt." not in media["url"]  # internal Sony host, not public
+    ]
+    return list(dict.fromkeys(urls))[:limit]
+
+
 def fingerprints(product):
     """Region-independent hints: the ID without its publisher part, the cover file."""
     hints = set()
@@ -210,7 +224,9 @@ def fingerprints(product):
 
 
 def merge_regions(regions, seen_at):
-    """Join regional products into one row per game.
+    """Join regional products into one entry per game.
+
+    Each entry is a deals row plus "details", a game_details row.
 
     The same product ID always means the same game (Europe shares IDs). Otherwise
     the name and platforms must match. Names like "Season Pass" repeat between
@@ -220,6 +236,7 @@ def merge_regions(regions, seen_at):
     uid_by_product = {}
     uids_by_name = {}
     hints_by_uid = {}
+    names_by_uid = {}
 
     for locale, currency in REGIONS.items():
         country = locale.split("-")[1]
@@ -264,8 +281,15 @@ def merge_regions(regions, seen_at):
                     "cover_url": cover_url(product),
                     "prices": {},
                     "last_seen": seen_at,
+                    "details": {
+                        "game_id": uid,
+                        "store_ids": {},
+                        "trailers": [],
+                        "screenshots": [],
+                    },
                 }
                 hints_by_uid[uid] = set()
+                names_by_uid[uid] = []
 
             uid_by_product[product_id] = uid
             hints_by_uid[uid] |= hints
@@ -274,6 +298,24 @@ def merge_regions(regions, seen_at):
             if country == "GB":
                 games[uid]["title"] = product.get("name", "Unknown")
             games[uid]["prices"][country] = price
+            names_by_uid[uid].append(product.get("name", ""))
+
+            # Media comes from the first region that has any.
+            details = games[uid]["details"]
+            details["store_ids"][country] = product_id
+            details["trailers"] = details["trailers"] or media_urls(
+                product, "VIDEO", "PREVIEW", MAX_TRAILERS
+            )
+            details["screenshots"] = details["screenshots"] or media_urls(
+                product, "IMAGE", "SCREENSHOT", MAX_SCREENSHOTS
+            )
+
+    for uid, game in games.items():
+        game["alt_titles"] = [
+            name
+            for name in dict.fromkeys(names_by_uid[uid])
+            if name and name.casefold() != game["title"].casefold()
+        ]
 
     return list(games.values())
 
@@ -309,6 +351,11 @@ def save(games, url, key, started_at):
     from supabase import create_client
 
     prices = price_rows(games)  # before any write, so a bad format changes nothing
+    details = [game["details"] for game in games]
+    deals = [
+        {column: value for column, value in game.items() if column != "details"}
+        for game in games
+    ]
     supabase = create_client(url, key)
 
     current = (
@@ -317,10 +364,16 @@ def save(games, url, key, started_at):
     if len(games) < current * MIN_DB_RATIO:
         raise ScrapeError(f"only {len(games)} games, the database has {current}")
 
-    for start in range(0, len(games), BATCH_SIZE):
-        batch = games[start : start + BATCH_SIZE]
+    for start in range(0, len(deals), BATCH_SIZE):
+        batch = deals[start : start + BATCH_SIZE]
         supabase.table("deals").upsert(batch, on_conflict="game_id").execute()
-    print(f"Saved {len(games)} games.")
+    print(f"Saved {len(deals)} games.")
+
+    changes = 0
+    for start in range(0, len(details), BATCH_SIZE):
+        batch = details[start : start + BATCH_SIZE]
+        changes += supabase.rpc("save_details", {"rows": batch}).execute().data
+    print(f"Saved details, {changes} new or changed.")
 
     changes = 0
     for start in range(0, len(prices), PRICE_BATCH_SIZE):

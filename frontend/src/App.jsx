@@ -17,13 +17,22 @@ import {
 import { supabase } from "./supabase";
 import AuthModal from "./AuthModal";
 import GameCard from "./components/GameCard";
+import GameModal from "./components/GameModal";
+import { buildSearchIndex, searchGames } from "./search";
 import {
   REGIONS,
   ALPHABET,
+  AVAILABILITY,
+  PLATFORMS,
   parsePrice,
   calculateDiscount,
   customSort,
 } from "./utils";
+
+const gameIdFromHash = () => {
+  const match = window.location.hash.match(/^#game=(.+)$/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
 
 function App() {
   const [games, setGames] = useState([]);
@@ -58,6 +67,26 @@ function App() {
   const [promoFilter, setPromoFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [letterFilter, setLetterFilter] = useState("All");
+  const [availability, setAvailability] = useState("All");
+
+  // The open game lives in the URL, so it can be shared and closed with Back
+  const [openGameId, setOpenGameId] = useState(gameIdFromHash);
+  useEffect(() => {
+    const onHashChange = () => setOpenGameId(gameIdFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  const openGame = (gameId) => {
+    window.location.hash = `game=${encodeURIComponent(gameId)}`;
+  };
+  const closeGame = () => {
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search,
+    );
+    setOpenGameId(null);
+  };
 
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(24);
@@ -160,6 +189,7 @@ function App() {
     const { data, count, error } = await supabase
       .from("deals")
       .select("*", { count: "exact" })
+      .order("id")
       .range(0, 999);
     if (error) {
       setLoading(false);
@@ -176,6 +206,7 @@ function App() {
           supabase
             .from("deals")
             .select("*")
+            .order("id")
             .range(i, i + 999),
         );
       const res = await Promise.all(reqs);
@@ -185,13 +216,18 @@ function App() {
     }
   }
 
+  const searchIndex = useMemo(() => buildSearchIndex(games), [games]);
+  const searchResults = useMemo(
+    () => searchGames(searchIndex, deferredSearchQuery),
+    [searchIndex, deferredSearchQuery],
+  );
+
   const filteredGames = useMemo(() => {
-    return games.filter((game) => {
+    const matching = games.filter((game) => {
       if (showWishlistOnly && !wishlist.has(game.game_id)) return false;
-      if (!game.title.toLowerCase().includes(deferredSearchQuery.toLowerCase()))
-        return false;
-      if (platform !== "All" && !game.platforms?.includes(platform))
-        return false;
+      if (searchResults && !searchResults.has(game)) return false;
+      if (!PLATFORMS[platform].matches(game.platforms ?? "")) return false;
+      if (!AVAILABILITY[availability].matches(game)) return false;
       if (letterFilter !== "All") {
         const char = game.title
           .replace(/^['"\[\]\s\-]+/, "")
@@ -211,12 +247,17 @@ function App() {
       if (disc < deferredMinDiscount) return false;
       return true;
     });
+    // Best matches first; equal scores keep the alphabetical order
+    return searchResults
+      ? matching.sort((a, b) => searchResults.get(b) - searchResults.get(a))
+      : matching;
   }, [
     games,
     showWishlistOnly,
     wishlist,
-    deferredSearchQuery,
+    searchResults,
     platform,
+    availability,
     letterFilter,
     typeFilter,
     activeRegion,
@@ -225,6 +266,11 @@ function App() {
     deferredMaxPrice,
     deferredMinDiscount,
   ]);
+
+  const openedGame = useMemo(
+    () => openGameId && games.find((game) => game.game_id === openGameId),
+    [games, openGameId],
+  );
 
   const currentRegionConfig = REGIONS[activeRegion];
   const totalPages = Math.max(
@@ -380,7 +426,11 @@ function App() {
               type="text"
               placeholder="Search games..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+                setPageInput("1");
+              }}
               className="bg-transparent border-none outline-none w-full dark:text-white"
             />
           </div>
@@ -443,6 +493,31 @@ function App() {
                 className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${promoFilter === p ? "bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
                 {p === "Promo" ? "On Sale" : "All deals"}
+              </button>
+            ))}
+          </div>
+          <div className="flex bg-white/60 dark:bg-white/5 p-1.5 rounded-xl border border-black/5 dark:border-white/10 shadow-sm">
+            {Object.entries(PLATFORMS).map(([key, { label }]) => (
+              <button
+                key={key}
+                onClick={() => setPlatform(key)}
+                className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${platform === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+              >
+                {key === "All" ? "All" : label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="flex bg-white/60 dark:bg-white/5 p-1.5 rounded-xl border border-black/5 dark:border-white/10 shadow-sm"
+            title="Global: sold in all four regions tracked here (US, GB, DE, PL)"
+          >
+            {Object.entries(AVAILABILITY).map(([key, { label }]) => (
+              <button
+                key={key}
+                onClick={() => setAvailability(key)}
+                className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${availability === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+              >
+                {key === "All" ? "All" : label(activeRegion)}
               </button>
             ))}
           </div>
@@ -618,6 +693,7 @@ function App() {
                     }
                     isLiked={wishlist.has(game.game_id)}
                     onToggleWishlist={toggleWishlist}
+                    onOpen={openGame}
                   />
                 ))}
               </div>
@@ -659,6 +735,17 @@ function App() {
           )}
         </main>
       </div>
+
+      {openedGame && (
+        <GameModal
+          key={openedGame.game_id}
+          game={openedGame}
+          activeRegion={activeRegion}
+          isLiked={wishlist.has(openedGame.game_id)}
+          onToggleWishlist={toggleWishlist}
+          onClose={closeGame}
+        />
+      )}
 
       <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
     </div>

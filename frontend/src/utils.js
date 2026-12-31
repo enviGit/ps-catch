@@ -23,6 +23,46 @@ export const formatPrice = (amount, region) =>
         currency: REGIONS[region].currency,
       }).format(amount);
 
+export const isFreePrice = (price) =>
+  price?.base === "Free" || price?.base === "Bezpłatne";
+
+export const PLATFORMS = {
+  All: { label: "All platforms", matches: () => true },
+  PS5: { label: "PS5", matches: (p) => p.includes("PS5") },
+  PS4: { label: "PS4", matches: (p) => p.includes("PS4") },
+  Both: {
+    label: "PS4 & PS5",
+    matches: (p) => p.includes("PS4") && p.includes("PS5"),
+  },
+};
+
+const soldIn = (game) => Object.keys(REGIONS).filter((r) => game.prices?.[r]);
+
+// "Global" means every region tracked here, not every PlayStation Store.
+export const AVAILABILITY = {
+  All: { label: () => "Any availability", matches: () => true },
+  Global: {
+    label: () => "Global",
+    matches: (game) => soldIn(game).length === Object.keys(REGIONS).length,
+  },
+  Limited: {
+    label: () => "Some regions",
+    matches: (game) => soldIn(game).length < Object.keys(REGIONS).length,
+  },
+  Only: {
+    label: (region) => `Only ${region}`,
+    matches: (game) => soldIn(game).length === 1,
+  },
+};
+
+export const availabilityLabel = (game) =>
+  AVAILABILITY.Global.matches(game)
+    ? "Global"
+    : `Only in ${soldIn(game).join(", ")}`;
+
+export const storeUrl = (region, productId) =>
+  `https://store.playstation.com/${LOCALES[region].toLowerCase()}/product/${encodeURIComponent(productId)}`;
+
 export const calculateDiscount = (basePrice, currentPrice) => {
   if (basePrice === 0 || basePrice === currentPrice) return 0;
   return Math.round((1 - currentPrice / basePrice) * 100);
