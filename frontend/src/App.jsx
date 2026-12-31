@@ -320,6 +320,11 @@ function App() {
     };
   }, [pageIds, activeRegion]);
 
+  const backToFirstPage = () => {
+    setCurrentPage(1);
+    setPageInput("1");
+  };
+
   const changePage = (p) => {
     setCurrentPage(p);
     setPageInput(p.toString());
@@ -428,8 +433,7 @@ function App() {
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setCurrentPage(1);
-                setPageInput("1");
+                backToFirstPage();
               }}
               className="bg-transparent border-none outline-none w-full dark:text-white"
             />
@@ -475,7 +479,10 @@ function App() {
             {["All", "Game", "DLC"].map((t) => (
               <button
                 key={t}
-                onClick={() => setTypeFilter(t)}
+                onClick={() => {
+                  setTypeFilter(t);
+                  backToFirstPage();
+                }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${typeFilter === t ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
                 {t}
@@ -488,6 +495,7 @@ function App() {
                 key={p}
                 onClick={() => {
                   setPromoFilter(p);
+                  backToFirstPage();
                   if (p === "All") setMinDiscount(0);
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${promoFilter === p ? "bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
@@ -500,7 +508,10 @@ function App() {
             {Object.entries(PLATFORMS).map(([key, { label }]) => (
               <button
                 key={key}
-                onClick={() => setPlatform(key)}
+                onClick={() => {
+                  setPlatform(key);
+                  backToFirstPage();
+                }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${platform === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
                 {key === "All" ? "All" : label}
@@ -514,7 +525,10 @@ function App() {
             {Object.entries(AVAILABILITY).map(([key, { label }]) => (
               <button
                 key={key}
-                onClick={() => setAvailability(key)}
+                onClick={() => {
+                  setAvailability(key);
+                  backToFirstPage();
+                }}
                 className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${availability === key ? "bg-white dark:bg-white/15 text-blue-600 dark:text-white shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
               >
                 {key === "All" ? "All" : label(activeRegion)}
@@ -527,7 +541,10 @@ function App() {
           {ALPHABET.map((l) => (
             <button
               key={l}
-              onClick={() => setLetterFilter(l)}
+              onClick={() => {
+                setLetterFilter(l);
+                backToFirstPage();
+              }}
               className={`w-9 h-9 rounded-lg text-sm font-black transition-all ${letterFilter === l ? "bg-blue-600 text-white scale-110 shadow-lg" : "text-slate-400 hover:bg-black/5 dark:hover:bg-white/10"}`}
             >
               {l}

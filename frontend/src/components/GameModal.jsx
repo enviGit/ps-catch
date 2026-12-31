@@ -76,14 +76,19 @@ export default function GameModal({
     const controller = new AbortController();
     supabase
       .from("price_history")
-      .select("recorded_at, price")
+      .select("days, cents")
       .eq("game_id", game.game_id)
       .eq("region", activeRegion)
-      .order("recorded_at", { ascending: false })
-      .limit(6)
       .abortSignal(controller.signal)
       .then(({ data }) => {
-        if (!controller.signal.aborted) setHistory(data ?? []);
+        if (controller.signal.aborted) return;
+        const { days = [], cents = [] } = data?.[0] ?? {};
+        setHistory(
+          days
+            .map((day, i) => ({ day, price: cents[i] / 100 }))
+            .slice(-6)
+            .reverse(),
+        );
       });
     return () => controller.abort();
   }, [game.game_id, activeRegion]);
@@ -316,9 +321,9 @@ export default function GameModal({
             </SectionTitle>
             <ul className="text-sm space-y-1.5">
               {history.map((row) => (
-                <li key={row.recorded_at} className="flex justify-between">
+                <li key={row.day} className="flex justify-between">
                   <span className="text-slate-500">
-                    {new Date(row.recorded_at).toLocaleDateString()}
+                    {new Date(row.day).toLocaleDateString()}
                   </span>
                   <b>{formatPrice(row.price, activeRegion)}</b>
                 </li>

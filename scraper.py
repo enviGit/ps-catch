@@ -40,6 +40,8 @@ MIN_COMPLETENESS = 0.95  # downloaded products vs the total Sony reports
 MIN_DB_RATIO = 0.7  # new catalogue size vs rows already in the database
 BATCH_SIZE = 500
 PRICE_BATCH_SIZE = 2000
+# Rough value of 1 USD, only to spot two products with very different prices
+ROUGH_RATES = {"USD": 1, "GBP": 0.85, "EUR": 1.05, "PLN": 4.4}
 MAX_TRAILERS = 3
 MAX_SCREENSHOTS = 8
 
@@ -223,6 +225,56 @@ def fingerprints(product):
     return hints
 
 
+def similar_price(first, second):
+    """Whether two games cost roughly the same, comparing one region of each."""
+    values = []
+    for game in (first, second):
+        price = next(iter(game["prices"].values()))
+        values.append(float(to_number(price["base"])) / ROUGH_RATES[price["currency"]])
+    low, high = sorted(values)
+    return high == 0 or low / high > 0.5
+
+
+def link_translated(games, hints_by_uid, class_by_uid, names_by_uid):
+    """Join games whose regional names differ, e.g. "Cyfrowa Edycja Deluxe".
+
+    They must share the product label or cover, the platforms and the type of
+    product, and must not be sold in the same region. Anything ambiguous stays
+    apart.
+    """
+    for kind in ("label:", "cover:"):
+        groups = {}
+        for uid, game in games.items():
+            if len(game["prices"]) < len(REGIONS):
+                for hint in hints_by_uid[uid]:
+                    if hint.startswith(kind):
+                        key = (hint, game["platforms"], class_by_uid[uid])
+                        groups.setdefault(key, []).append(uid)
+
+        for uids in groups.values():
+            uids = [uid for uid in uids if uid in games]
+            regions = [region for uid in uids for region in games[uid]["prices"]]
+            if len(uids) < 2 or len(regions) != len(set(regions)):
+                continue
+            target, *others = uids  # the first region decides the game_id
+            if not all(similar_price(games[target], games[uid]) for uid in others):
+                continue
+            for uid in others:
+                other = games.pop(uid)
+                main = games[target]
+                main["prices"].update(other["prices"])
+                if "GB" in other["prices"]:
+                    main["title"] = other["title"]
+                main["cover_url"] = main["cover_url"] or other["cover_url"]
+                for field, value in other["details"].items():
+                    if field == "store_ids":
+                        main["details"][field].update(value)
+                    elif field != "game_id":
+                        main["details"][field] = main["details"][field] or value
+                names_by_uid[target] += names_by_uid.pop(uid)
+                hints_by_uid[target] |= hints_by_uid.pop(uid)
+
+
 def merge_regions(regions, seen_at):
     """Join regional products into one entry per game.
 
@@ -237,6 +289,7 @@ def merge_regions(regions, seen_at):
     uids_by_name = {}
     hints_by_uid = {}
     names_by_uid = {}
+    class_by_uid = {}
 
     for locale, currency in REGIONS.items():
         country = locale.split("-")[1]
@@ -290,6 +343,7 @@ def merge_regions(regions, seen_at):
                 }
                 hints_by_uid[uid] = set()
                 names_by_uid[uid] = []
+                class_by_uid[uid] = product.get("storeDisplayClassification")
 
             uid_by_product[product_id] = uid
             hints_by_uid[uid] |= hints
@@ -309,6 +363,8 @@ def merge_regions(regions, seen_at):
             details["screenshots"] = details["screenshots"] or media_urls(
                 product, "IMAGE", "SCREENSHOT", MAX_SCREENSHOTS
             )
+
+    link_translated(games, hints_by_uid, class_by_uid, names_by_uid)
 
     for uid, game in games.items():
         game["alt_titles"] = [
