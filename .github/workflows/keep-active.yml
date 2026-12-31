@@ -1,0 +1,36 @@
+name: Keep Schedule Active
+
+# GitHub turns off scheduled workflows in a public repository after 60 days
+# without activity. This checks every week and commits the date once a month,
+# so the daily scraper keeps running. A manual run always commits.
+
+on:
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  commit-date:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Commit the date if the last commit is old
+        run: |
+          days=$(( ($(date +%s) - $(git log -1 --format=%ct)) / 86400 ))
+          echo "Last commit: $days days ago."
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$days" -lt 28 ]; then
+            exit 0
+          fi
+          date -u +'%Y-%m-%d %H:%M UTC' > .github/last-active.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/last-active.txt
+          git commit -m "Keep the daily scraper scheduled"
+          git push
